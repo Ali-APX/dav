@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dav",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "cache": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": [
+      "/api/*",
+      "/media/*",
+      "/admin",
+      "/admin/*",
+      "/resume",
+      "/health",
+      "/robots.txt",
+      "/sitemap.xml",
+      "/",
+      "/en/*",
+      "/fa/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fitcoach-db",
+      "database_id": "bae74fd0-013b-48db-8dbd-8e1b1a7803c6"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FITCOACH_KV",
+      "id": "55162b0100d5477d9536930224facf65"
+    }
+  ],
+  "browser": {
+    "binding": "BROWSER"
+  }
+}

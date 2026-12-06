@@ -1,0 +1,45 @@
+{
+  "name": "fitcoach-studio",
+  "version": "3.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Reliable delegated form submission, verified user and CMS writes, image lightbox, and image-caption overflow fixes.",
+  "scripts": {
+    "dev": "wrangler dev --local --port 3000",
+    "deploy": "wrangler deploy",
+    "cloudflare:login": "wrangler login",
+    "create:d1": "wrangler d1 create fitcoach-db --binding DB --update-config",
+    "create:kv": "wrangler kv namespace create FITCOACH_KV --binding FITCOACH_KV --update-config",
+    "db:migrate:local": "wrangler d1 migrations apply fitcoach-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply fitcoach-db --remote",
+    "db:check:local": "wrangler d1 execute fitcoach-db --local --command \"SELECT 'connected' AS status, COUNT(*) AS table_count FROM sqlite_master WHERE type='table'\"",
+    "db:check:remote": "wrangler d1 execute fitcoach-db --remote --command \"SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('users','user_profiles','roles','site_settings','services','packages','gallery_items','auth_rate_limits'))=8 AND EXISTS(SELECT 1 FROM pragma_table_info('users') WHERE name='session_version') THEN 'ready' ELSE 'migration_required' END AS schema_status\"",
+    "owner:create:local": "node scripts/create-owner.js --local",
+    "owner:create:remote": "node scripts/create-owner.js --remote",
+    "postinstall": "node scripts/copy-fonts.js",
+    "release:remote": "npm run check && npm run db:migrate:remote && npm run db:check:remote && npm run deploy",
+    "check": "node --check public/app.js && node --check src/app.js && node --check src/worker.js && node --check src/auth.js && node --check src/passwords.js && node --check src/db.js && node --check scripts/create-owner.js && node --check scripts/recover-owner.js && node scripts/check-ui-wiring.js",
+    "owner:list:local": "wrangler d1 execute fitcoach-db --local --command \"SELECT email, is_active FROM users WHERE role='owner' ORDER BY created_at ASC\"",
+    "owner:list:remote": "wrangler d1 execute fitcoach-db --remote --command \"SELECT email, is_active FROM users WHERE role='owner' ORDER BY created_at ASC\"",
+    "owner:recover:local": "node scripts/recover-owner.js --local",
+    "owner:recover:remote": "node scripts/recover-owner.js --remote",
+    "audit:runtime": "npm audit --omit=dev",
+    "audit:all": "npm audit",
+    "demo:seed:local": "wrangler d1 execute fitcoach-db --local --file=migrations/0006_demo_content.sql",
+    "demo:seed:remote": "wrangler d1 execute fitcoach-db --remote --file=migrations/0006_demo_content.sql",
+    "demo:remove:local": "wrangler d1 execute fitcoach-db --local --file=scripts/remove-demo-data.sql",
+    "demo:remove:remote": "wrangler d1 execute fitcoach-db --remote --file=scripts/remove-demo-data.sql"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "hono": "4.13.23",
+    "jose": "6.2.19",
+    "vazir-font": "30.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
