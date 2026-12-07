@@ -1,0 +1,9 @@
+-- Reusable exercise and nutrition catalogs.
+CREATE TABLE IF NOT EXISTS exercise_categories (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', display_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS exercise_library (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), category_id TEXT REFERENCES exercise_categories(id) ON DELETE SET NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', video_url TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '', default_sets INTEGER NOT NULL DEFAULT 3, default_repetitions TEXT NOT NULL DEFAULT '10-12', default_rest_seconds INTEGER NOT NULL DEFAULT 60, display_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS food_catalog (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), name TEXT NOT NULL UNIQUE, default_quantity TEXT NOT NULL DEFAULT '', default_unit TEXT NOT NULL DEFAULT '', calories REAL, protein REAL, carbohydrates REAL, fat REAL, substitutions TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+ALTER TABLE exercises ADD COLUMN catalog_exercise_id TEXT REFERENCES exercise_library(id) ON DELETE SET NULL;
+ALTER TABLE food_items ADD COLUMN catalog_food_id TEXT REFERENCES food_catalog(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_exercise_library_category ON exercise_library(category_id, display_order);
+CREATE INDEX IF NOT EXISTS idx_exercises_catalog ON exercises(catalog_exercise_id);
+CREATE INDEX IF NOT EXISTS idx_food_items_catalog ON food_items(catalog_food_id);
