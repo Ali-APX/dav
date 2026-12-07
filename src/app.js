@@ -18,11 +18,14 @@ const resources = {
   blog: { table: 'blog_posts', columns: ['title','slug','excerpt','content','cover_url','category','tags','seo_title','seo_description','status','published_at'], order: 'updated_at DESC', deletable: true },
   workoutplans: { table: 'workout_plans', columns: ['user_id','title','description','starts_at','ends_at','status','attachment_url','created_by'], order: 'created_at DESC', deletable: false },
   workoutdays: { table: 'workout_days', columns: ['plan_id','title','day_number','notes','display_order'], order: 'display_order ASC', deletable: true },
-  exercises: { table: 'exercises', columns: ['day_id','name','description','image_url','video_url','sets','repetitions','rest_seconds','instructions','display_order'], order: 'display_order ASC', deletable: true },
+  exerciseCategories: { table: 'exercise_categories', columns: ['name','description','display_order'], order: 'display_order ASC, name ASC', deletable: true },
+  exerciseLibrary: { table: 'exercise_library', columns: ['category_id','name','description','image_url','video_url','instructions','default_sets','default_repetitions','default_rest_seconds','display_order'], order: 'display_order ASC, name ASC', deletable: true },
+  foodCatalog: { table: 'food_catalog', columns: ['name','default_quantity','default_unit','calories','protein','carbohydrates','fat','substitutions','notes'], order: 'name ASC', deletable: true },
+  exercises: { table: 'exercises', columns: ['day_id','catalog_exercise_id','name','description','image_url','video_url','sets','repetitions','rest_seconds','instructions','display_order'], order: 'display_order ASC', deletable: true },
   nutritionplans: { table: 'nutrition_plans', columns: ['user_id','title','description','starts_at','ends_at','status','attachment_url','created_by'], order: 'created_at DESC', deletable: false },
   nutritiondays: { table: 'nutrition_days', columns: ['plan_id','title','day_number','display_order'], order: 'display_order ASC', deletable: true },
   meals: { table: 'meals', columns: ['day_id','title','meal_time','notes','display_order'], order: 'display_order ASC', deletable: true },
-  fooditems: { table: 'food_items', columns: ['meal_id','name','quantity','unit','calories','protein','carbohydrates','fat','substitutions','notes','display_order'], order: 'display_order ASC', deletable: true },
+  fooditems: { table: 'food_items', columns: ['meal_id','catalog_food_id','name','quantity','unit','calories','protein','carbohydrates','fat','substitutions','notes','display_order'], order: 'display_order ASC', deletable: true },
   appointments: { table: 'appointments', columns: ['user_id','coach_id','title','starts_at','ends_at','status','client_note','admin_note'], order: 'starts_at DESC', deletable: false },
   notifications: { table: 'notifications', columns: ['user_id','title','body','notification_type','link','is_read'], order: 'created_at DESC', deletable: false }
 };
@@ -47,7 +50,7 @@ function requirePermission(c, moduleName, action = 'view') {
 }
 function resourceModule(name) {
   if (['services','packages','pages','sections','gallery','testimonials','blog'].includes(name)) return 'content';
-  if (['workoutplans','workoutdays','exercises','nutritionplans','nutritiondays','meals','fooditems'].includes(name)) return 'plans';
+  if (['workoutplans','workoutdays','exercises','nutritionplans','nutritiondays','meals','fooditems','exerciseCategories','exerciseLibrary','foodCatalog'].includes(name)) return 'plans';
   if (name === 'appointments') return 'appointments';
   if (name === 'notifications') return 'notifications';
   return 'content';
@@ -143,6 +146,7 @@ function isSameOriginMutation(c) {
   return c.req.header('Sec-Fetch-Site') !== 'cross-site';
 }
 async function coachOwnsResource(db, resourceName, data, coachId, recordId = null) {
+  if (['exerciseCategories','exerciseLibrary','foodCatalog'].includes(resourceName)) return true;
   const currentQueries = {
     workoutplans: 'SELECT user_id FROM workout_plans WHERE id=$1', nutritionplans: 'SELECT user_id FROM nutrition_plans WHERE id=$1', appointments: 'SELECT user_id FROM appointments WHERE id=$1',
     workoutdays: 'SELECT plan_id FROM workout_days WHERE id=$1', exercises: 'SELECT day_id FROM exercises WHERE id=$1', nutritiondays: 'SELECT plan_id FROM nutrition_days WHERE id=$1', meals: 'SELECT day_id FROM meals WHERE id=$1', fooditems: 'SELECT meal_id FROM food_items WHERE id=$1'
@@ -170,6 +174,22 @@ async function coachOwnsResource(db, resourceName, data, coachId, recordId = nul
     result = await db.query('SELECT 1 FROM meals m JOIN nutrition_days d ON d.id=m.day_id JOIN nutrition_plans n ON n.id=d.plan_id JOIN user_profiles p ON p.user_id=n.user_id WHERE m.id=$1 AND p.assigned_coach_id=$2', [mealId,coachId]);
   } else return false;
   return result.rowCount > 0;
+}
+
+async function applyCatalogDefaults(db, resourceName, data) {
+  if (resourceName === 'exercises' && data.catalog_exercise_id) {
+    const item = (await db.query('SELECT * FROM exercise_library WHERE id=$1', [data.catalog_exercise_id])).rows[0];
+    if (!item) return 'حرکت انتخاب‌شده در بانک حرکات پیدا نشد.';
+    const mapping = { name:'name', description:'description', image_url:'image_url', video_url:'video_url', instructions:'instructions', sets:'default_sets', repetitions:'default_repetitions', rest_seconds:'default_rest_seconds' };
+    for (const [target, source] of Object.entries(mapping)) if (data[target] === undefined || data[target] === null || String(data[target]).trim() === '') data[target] = item[source] ?? '';
+  }
+  if (resourceName === 'fooditems' && data.catalog_food_id) {
+    const item = (await db.query('SELECT * FROM food_catalog WHERE id=$1', [data.catalog_food_id])).rows[0];
+    if (!item) return 'ماده غذایی انتخاب‌شده در بانک مواد غذایی پیدا نشد.';
+    const mapping = { name:'name', quantity:'default_quantity', unit:'default_unit', calories:'calories', protein:'protein', carbohydrates:'carbohydrates', fat:'fat', substitutions:'substitutions', notes:'notes' };
+    for (const [target, source] of Object.entries(mapping)) if (data[target] === undefined || data[target] === null || String(data[target]).trim() === '') data[target] = item[source] ?? '';
+  }
+  return null;
 }
 
 // One request-scoped database adapter backed by Cloudflare D1.
@@ -935,6 +955,7 @@ app.get('/api/admin/:resource', async (c) => {
   if (c.get('user').role === 'coach') {
     const coachId = c.get('user').id;
     const scopedWhere = {
+      exerciseCategories: '1=$1', exerciseLibrary: '1=$1', foodCatalog: '1=$1',
       workoutplans: `user_id IN (SELECT user_id FROM user_profiles WHERE assigned_coach_id=$1)`,
       nutritionplans: `user_id IN (SELECT user_id FROM user_profiles WHERE assigned_coach_id=$1)`,
       appointments: `user_id IN (SELECT user_id FROM user_profiles WHERE assigned_coach_id=$1)`,
@@ -960,6 +981,8 @@ app.post('/api/admin/:resource', async (c) => {
   const body = jsonBody(await c.req.json().catch(() => ({})));
   const data = Object.fromEntries(resource.columns.filter(key => body[key] !== undefined).map(key => [key, body[key]]));
   if (['workoutplans','nutritionplans'].includes(resourceName)) data.created_by = c.get('user').id;
+  const catalogError = await applyCatalogDefaults(c.get('db'), resourceName, data);
+  if (catalogError) return c.json({ error: catalogError }, 400);
   if (resourceName === 'pages' && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(String(data.slug || '')) || ['about','services','packages','gallery','results','testimonials','blog','contact','faq','login','register','admin','client'].includes(String(data.slug || '').toLowerCase()))) return c.json({ error: 'شناسه صفحه باید انگلیسی، بدون فاصله و غیرتکراری با مسیرهای اصلی سایت باشد.' }, 400);
   if (resourceName === 'sections' && data.page_id) {
     const page = await c.get('db').query('SELECT id FROM pages WHERE id=$1', [data.page_id]);
@@ -998,6 +1021,8 @@ app.patch('/api/admin/:resource/:id', async (c) => {
   if (!Object.keys(data).length) return c.json({ error: 'فیلدی برای ویرایش ارسال نشده است.' }, 400);
   if (resourceName === 'pages' && data.slug !== undefined && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(String(data.slug || '')) || ['about','services','packages','gallery','results','testimonials','blog','contact','faq','login','register','admin','client'].includes(String(data.slug || '').toLowerCase()))) return c.json({ error: 'شناسه صفحه باید انگلیسی، بدون فاصله و غیرتکراری با مسیرهای اصلی سایت باشد.' }, 400);
   const db = c.get('db');
+  const catalogError = await applyCatalogDefaults(db, resourceName, data);
+  if (catalogError) return c.json({ error: catalogError }, 400);
   const id = c.req.param('id');
   const exists = await db.query(`SELECT id FROM ${resource.table} WHERE id=$1`, [id]);
   if (!exists.rows[0]) return c.json({ error: 'رکورد پیدا نشد.' }, 404);
@@ -1026,7 +1051,8 @@ app.patch('/api/admin/:resource/:id', async (c) => {
 
 app.delete('/api/admin/:resource/:id', async (c) => {
   const resourceName = c.req.param('resource');
-  const denied = requireAdmin(c, false) || requirePermission(c,resourceModule(resourceName),'delete'); if (denied) return denied;
+  const catalogResource = ['exerciseCategories','exerciseLibrary','foodCatalog'].includes(resourceName);
+  const denied = requireAdmin(c, catalogResource) || requirePermission(c,resourceModule(resourceName),'delete'); if (denied) return denied;
   const resource = resources[resourceName];
   if (!resource || !resource.deletable) return c.json({ error: 'حذف این نوع داده از پنل مجاز نیست.' }, 403);
   const id = c.req.param('id');
